@@ -46,7 +46,7 @@ your work.
 - The Herdr app (tested with 0.1.16) on **macOS**, and `python3` for the installer.
 - The Spotify desktop app. No account linking, no Spotify developer key, no sign-in: the mod
   talks to the app on your Mac, as the media keys do.
-- The first press makes macOS ask whether Herdr may control Spotify. Say OK. (It is under
+- The first time the mod reads Spotify (as soon as it shows, with Spotify open), macOS asks whether Herdr may control Spotify. Say OK. (It is under
   System Settings › Privacy & Security › Automation › Herdr › Spotify if you said no.)
 
 On Linux and Windows the mod installs but only says that it needs macOS.

@@ -59,7 +59,7 @@ elif running; then
     sleep 0.5
   done
   echo "Installed. The player is open in Herdr: its ⋯ picks where it shows (status bar, tab bar, a sidebar, or floating)."
-  echo "The first press makes macOS ask whether Herdr may control Spotify: say OK."
+  echo "The first time it reads Spotify (with Spotify open), macOS asks whether Herdr may control Spotify: say OK."
 else
   echo "Installed. With Herdr open, press ⌥⌘P (or run: herdr-app do mod.open --name spotify)."
 fi
