@@ -1,0 +1,19 @@
+{
+  "name": "herdr-spotify",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A Herdr app mod: what Spotify plays, in the status bar, a sidebar, floating or in a player window, with the cover, the buttons, seeking and the volume",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jeffarese/herdr-spotify.git"
+  },
+  "engines": {
+    "node": ">=20.6"
+  },
+  "scripts": {
+    "test": "node --import ./tests/stubs/loader.mjs --test tests/*.test.mjs",
+    "shots": "sh docs/demo/showcase-shots.sh"
+  }
+}

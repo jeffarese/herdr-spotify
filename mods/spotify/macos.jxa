@@ -1,0 +1,238 @@
+// Spotify on macOS, for the spotify mod: what it plays, its buttons, and its covers. Run as
+//
+//   osascript -l JavaScript macos.jxa <command> [arguments]
+//
+// and it prints one line of JSON. Everything goes through Spotify's own scripting dictionary:
+// no account, no token, no network but the cover image. Asking never opens Spotify; only
+// `launch` does.
+//
+//   state                  what Spotify plays now
+//   wait <seconds>         waits until Spotify says something changed (it posts a notification
+//                          on play, pause and every new track), or opens, or quits; at most
+//                          <seconds>; then prints the state. Asleep meanwhile: no polling.
+//   playpause | play | pause | next | previous
+//   seek <seconds> | volume <0-100> | shuffle <true|false> | repeat <true|false>
+//                          does that, then prints the state
+//   launch                 opens Spotify in the background and plays
+//   copy <text>            puts the text on the clipboard
+//   art <url> <file>       saves the cover to <file> (once) and prints 12 × 12 of its pixels, so
+//                          the mod can take a color from it
+//
+// A state is {ok, running, state, position, at, shuffle, repeat, volume, track}; position in
+// seconds as of `at` (ms since the epoch); track {id, name, artist, album, duration (s), art,
+// url}; `installed: false` when this Mac has no Spotify. A failure is {ok: false, error,
+// code}; code -1743 means macOS hasn't allowed Herdr to control Spotify.
+
+ObjC.import("Foundation");
+ObjC.import("AppKit");
+
+const BUNDLE = "com.spotify.client";
+const NOTE = "com.spotify.client.PlaybackStateChanged";
+
+function spotify() {
+  return Application(BUNDLE);
+}
+
+function read() {
+  const app = spotify();
+  let running;
+  try {
+    running = app.running();
+  } catch (e) {
+    // "Application can't be found": Spotify isn't installed on this Mac.
+    return { ok: true, running: false, installed: false, at: Date.now() };
+  }
+  if (!running) return { ok: true, running: false, at: Date.now() };
+  const out = { ok: true, running: true };
+  out.state = String(app.playerState());
+  out.position = Number(app.playerPosition()) || 0;
+  out.at = Date.now();
+  out.shuffle = Boolean(app.shuffling());
+  out.repeat = Boolean(app.repeating());
+  out.volume = Number(app.soundVolume());
+  try {
+    const t = app.currentTrack;
+    const id = String(t.id() || "");
+    out.track = id
+      ? {
+          id,
+          name: String(t.name() || ""),
+          artist: String(t.artist() || ""),
+          album: String(t.album() || ""),
+          duration: (Number(t.duration()) || 0) / 1000,
+          art: String(t.artworkUrl() || ""),
+          url: String(t.spotifyUrl() || id),
+        }
+      : null;
+  } catch (e) {
+    out.track = null; // nothing loaded yet (a fresh Spotify)
+  }
+  return out;
+}
+
+function sleep(seconds) {
+  $.NSRunLoop.currentRunLoop.runModeBeforeDate($.NSDefaultRunLoopMode, $.NSDate.dateWithTimeIntervalSinceNow(seconds));
+}
+
+// Spotify's player state lags a press by a moment: look again until it shows.
+function settle(test, limit = 1.6) {
+  const end = Date.now() + limit * 1000;
+  let s = read();
+  while (!test(s) && Date.now() < end) {
+    sleep(0.08);
+    s = read();
+  }
+  return s;
+}
+
+function wait(seconds) {
+  let woke = null;
+  ObjC.registerSubclass({
+    name: "SpotifyModWaiter",
+    methods: {
+      "spotify:": { types: ["void", ["id"]], implementation: () => (woke = "spotify") },
+      "app:": {
+        types: ["void", ["id"]],
+        implementation: (note) => {
+          const app = note.userInfo.objectForKey($.NSWorkspaceApplicationKey);
+          if (app && ObjC.unwrap(app.bundleIdentifier) === BUNDLE) woke = ObjC.unwrap(note.name);
+        },
+      },
+    },
+  });
+  const waiter = $.SpotifyModWaiter.alloc.init;
+  $.NSDistributedNotificationCenter.defaultCenter.addObserverSelectorNameObject(waiter, "spotify:", NOTE, $());
+  const ws = $.NSWorkspace.sharedWorkspace.notificationCenter;
+  ws.addObserverSelectorNameObject(waiter, "app:", $.NSWorkspaceDidLaunchApplicationNotification, $());
+  ws.addObserverSelectorNameObject(waiter, "app:", $.NSWorkspaceDidTerminateApplicationNotification, $());
+  const end = Date.now() + Math.max(1, Math.min(300, seconds)) * 1000;
+  while (!woke && Date.now() < end) sleep(Math.min(1, (end - Date.now()) / 1000));
+  // A Spotify that has just opened takes a moment before it answers.
+  if (woke && woke.includes("Launch")) sleep(2);
+  // A Spotify that is quitting still answers as running for a moment.
+  if (woke && woke.includes("Terminate")) return { ok: true, running: false, at: Date.now() };
+  return { ...read(), woke };
+}
+
+function press(command, arg) {
+  const app = spotify();
+  if (command === "launch") {
+    if (!app.running()) {
+      const ws = $.NSWorkspace.sharedWorkspace;
+      const url = ws.URLForApplicationWithBundleIdentifier(BUNDLE);
+      if (!url || url.isNil()) return { ok: false, error: "Spotify isn't installed", code: -10814 };
+      const config = $.NSWorkspaceOpenConfiguration.configuration;
+      config.activates = false;
+      ws.openApplicationAtURLConfigurationCompletionHandler(url, config, null);
+      const end = Date.now() + 15000;
+      while (!app.running() && Date.now() < end) sleep(0.25);
+      // Spotify answers before it can play.
+      sleep(2.5);
+    }
+    app.play();
+    return settle((s) => s.state === "playing", 4);
+  }
+  if (!app.running()) return read();
+  const before = read();
+  switch (command) {
+    case "playpause":
+      app.playpause();
+      return settle((s) => s.state !== before.state);
+    case "play":
+      app.play();
+      return settle((s) => s.state === "playing");
+    case "pause":
+      app.pause();
+      return settle((s) => s.state !== "playing");
+    case "next":
+      app.nextTrack();
+      return settle((s) => s.track?.id !== before.track?.id);
+    case "previous":
+      app.previousTrack();
+      return settle((s) => s.track?.id !== before.track?.id || s.position < before.position - 1);
+    case "seek":
+      app.playerPosition = Math.max(0, Number(arg) || 0);
+      return read();
+    case "volume":
+      app.soundVolume = Math.max(0, Math.min(100, Math.round(Number(arg) || 0)));
+      return read();
+    case "shuffle":
+      app.shuffling = arg === "true";
+      return read();
+    case "repeat":
+      app.repeating = arg === "true";
+      return read();
+    default:
+      return { ok: false, error: `unknown command ${command}` };
+  }
+}
+
+// The cover, saved once per album, and 12 × 12 of it as hex for the accent color.
+function art(url, file) {
+  const fm = $.NSFileManager.defaultManager;
+  let data = fm.fileExistsAtPath(file) ? $.NSData.dataWithContentsOfFile(file) : null;
+  if (!data || data.isNil()) {
+    if (!/^https:\/\//.test(url)) return { ok: false, error: "no cover" };
+    data = $.NSData.dataWithContentsOfURL($.NSURL.URLWithString(url));
+    if (!data || data.isNil()) return { ok: false, error: "couldn't download the cover" };
+    fm.createDirectoryAtPathWithIntermediateDirectoriesAttributesError($(file).stringByDeletingLastPathComponent, true, $(), null);
+    data.writeToFileAtomically(file, true);
+    prune($(file).stringByDeletingLastPathComponent.js, 60);
+  }
+  const src = $.NSBitmapImageRep.imageRepWithData(data);
+  if (!src || src.isNil()) return { ok: false, error: "the cover isn't an image" };
+  const N = 12;
+  const rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
+    null, N, N, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0);
+  $.NSGraphicsContext.saveGraphicsState;
+  $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep));
+  src.drawInRect($.NSMakeRect(0, 0, N, N));
+  $.NSGraphicsContext.restoreGraphicsState;
+  const hex = (v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0");
+  let pixels = "";
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const c = rep.colorAtXY(x, y);
+      pixels += hex(c.redComponent) + hex(c.greenComponent) + hex(c.blueComponent);
+    }
+  }
+  return { ok: true, path: file, pixels };
+}
+
+// Keeps the newest `keep` covers in the folder.
+function prune(dir, keep) {
+  const fm = $.NSFileManager.defaultManager;
+  const names = ObjC.deepUnwrap(fm.contentsOfDirectoryAtPathError(dir, null)) || [];
+  const files = names
+    .filter((n) => /\.jpg$/.test(n))
+    .map((n) => {
+      const path = `${dir}/${n}`;
+      const attrs = fm.attributesOfItemAtPathError(path, null);
+      return { path, at: attrs && !attrs.isNil() ? Number(attrs.fileModificationDate.timeIntervalSince1970) : 0 };
+    })
+    .sort((a, b) => b.at - a.at);
+  for (const f of files.slice(keep)) fm.removeItemAtPathError(f.path, null);
+}
+
+function copy(text) {
+  const pb = $.NSPasteboard.generalPasteboard;
+  pb.clearContents;
+  pb.setStringForType(text, $.NSPasteboardTypeString);
+  return { ok: true };
+}
+
+function run(argv) {
+  const [command = "state", a, b] = argv;
+  let out;
+  try {
+    if (command === "state") out = read();
+    else if (command === "wait") out = wait(Number(a) || 50);
+    else if (command === "art") out = art(a || "", b || "");
+    else if (command === "copy") out = copy(a || "");
+    else out = press(command, a);
+  } catch (e) {
+    const code = Number(e.errorNumber) || 0;
+    out = { ok: false, error: String(e.message || e), code };
+  }
+  return JSON.stringify(out);
+}

@@ -1,0 +1,182 @@
+#!/usr/bin/python3
+# A stand-in for `osascript` on the showcase stage: the Spotify player's helper answers from a
+# made-up Spotify that plays a short queue of real songs, so the pictures need no Spotify, no
+# account and nothing of anybody's listening. Every other use of osascript goes to the real one,
+# and so does the helper's `art` command (it only downloads a cover and reads its colors).
+#
+# The player lives in $SC_STAGE/run/spotify.json (else run/ beside this file's folder):
+#   SPOTIFY_STANDIN=<file> overrides it, for the tests.
+# Its clock is the real one: a playing song moves on, and ends, by itself.
+import json
+import os
+import sys
+import time
+
+REAL = "/usr/bin/osascript"
+ART = "https://is1-ssl.mzstatic.com/image/thumb/{}/640x640bb.jpg"
+QUEUE = [
+    ("spotify:track:demo0heatwaves", "Heat Waves", "Glass Animals", "Dreamland", 238.8,
+     "Music115/v4/da/8b/77/da8b7731-6f4f-eacf-5e74-8b23389eefa1/20UMGIM03371.rgb.jpg"),
+    ("spotify:track:demo1midnightcity", "Midnight City", "M83", "Hurry Up, We're Dreaming", 243.9,
+     "Music221/v4/73/c6/ed/73c6edb3-924c-27f0-28f8-1470906d6780/cover.jpg"),
+    ("spotify:track:demo2lisztomania", "Lisztomania", "Phoenix", "Wolfgang Amadeus Phoenix", 241.6,
+     "Music211/v4/28/8d/ab/288dabdd-f8de-80f6-1aab-40a24cb1b33f/00892038002190_Cover.jpg"),
+    ("spotify:track:demo3time", "Time (You and I)", "Khruangbin", "Mordechai", 342.2,
+     "Music115/v4/94/a7/44/94a74465-1fe9-b897-a1ed-99b2e5b3b497/656605149363.jpg"),
+    ("spotify:track:demo4getlucky", "Get Lucky", "Daft Punk, Pharrell Williams, Nile Rodgers", "Random Access Memories", 369.6,
+     "Music115/v4/e8/43/5f/e8435ffa-b6b9-b171-40ab-4ff3959ab661/886443919266.jpg"),
+]
+
+
+def ours(argv):
+    return len(argv) >= 3 and argv[0] == "-l" and argv[1] == "JavaScript" and argv[2].endswith("/mods/spotify/macos.jxa")
+
+
+def store():
+    if os.environ.get("SPOTIFY_STANDIN"):
+        return os.environ["SPOTIFY_STANDIN"]
+    stage = os.environ.get("SC_STAGE") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(stage, "run", "spotify.json")
+
+
+def now():
+    return time.time()
+
+
+def fresh():
+    return {"running": True, "index": 1, "playing": True, "pos": 74.0, "at": now(), "shuffle": False, "repeat": False, "volume": 70}
+
+
+def load():
+    try:
+        with open(store()) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        s = fresh()
+        save(s)
+        return s
+
+
+def save(s):
+    path = store()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(s, f)
+    os.replace(tmp, path)
+
+
+def position(s):
+    return s["pos"] + (now() - s["at"] if s["playing"] else 0)
+
+
+def advance(s):
+    """A playing song that has ended gives way to the next one, as Spotify does."""
+    changed = False
+    while s["running"] and s["playing"]:
+        length = QUEUE[s["index"]][4]
+        p = position(s)
+        if p < length:
+            break
+        s["at"] = s["at"] + (length - s["pos"])
+        s["pos"] = 0.0
+        s["index"] = (s["index"] + 1) % len(QUEUE)
+        changed = True
+    if changed:
+        save(s)
+    return s
+
+
+def state(s):
+    if not s["running"]:
+        return {"ok": True, "running": False, "at": int(now() * 1000)}
+    tid, name, artist, album, length, art = QUEUE[s["index"]]
+    return {
+        "ok": True, "running": True, "state": "playing" if s["playing"] else "paused",
+        "position": round(min(position(s), length), 3), "at": int(now() * 1000),
+        "shuffle": s["shuffle"], "repeat": s["repeat"], "volume": s["volume"],
+        "track": {"id": tid, "name": name, "artist": artist, "album": album, "duration": length,
+                  "art": ART.format(art), "url": tid},
+    }
+
+
+def settle(s):
+    s["pos"] = position(s)
+    s["at"] = now()
+
+
+def act(command, arg):
+    s = advance(load())
+    if command == "launch":
+        s["running"] = True
+        s["playing"] = True
+        s["at"] = now()
+    elif not s["running"]:
+        return state(s)
+    elif command in ("playpause", "play", "pause"):
+        settle(s)
+        s["playing"] = {"playpause": not s["playing"], "play": True, "pause": False}[command]
+    elif command == "next":
+        s["index"] = (s["index"] + 1) % len(QUEUE)
+        s["pos"], s["at"] = 0.0, now()
+    elif command == "previous":
+        if position(s) > 3:
+            s["pos"] = 0.0
+        else:
+            s["index"] = (s["index"] - 1) % len(QUEUE)
+            s["pos"] = 0.0
+        s["at"] = now()
+    elif command == "seek":
+        s["pos"], s["at"] = max(0.0, float(arg or 0)), now()
+    elif command == "volume":
+        s["volume"] = max(0, min(100, int(round(float(arg or 0)))))
+    elif command == "shuffle":
+        s["shuffle"] = arg == "true"
+    elif command == "repeat":
+        s["repeat"] = arg == "true"
+    elif command == "quit":
+        s["running"] = False
+    else:
+        return {"ok": False, "error": "unknown command " + command}
+    save(s)
+    return state(s)
+
+
+def wait(seconds):
+    """Asleep until the player changes (a press, a song ending), as the real helper is."""
+    path = store()
+    s = advance(load())
+    before = os.stat(path).st_mtime_ns if os.path.exists(path) else 0
+    end = now() + max(1.0, min(300.0, seconds))
+    while now() < end:
+        time.sleep(0.2)
+        s = load()
+        if s["running"] and s["playing"] and position(s) >= QUEUE[s["index"]][4]:
+            return dict(state(advance(s)), woke="spotify")
+        if os.path.exists(path) and os.stat(path).st_mtime_ns != before:
+            return dict(state(s), woke="spotify")
+    return state(advance(load()))
+
+
+def main():
+    argv = sys.argv[1:]
+    if not ours(argv):
+        os.execv(REAL, [REAL] + argv)
+    command = argv[3] if len(argv) > 3 else "state"
+    args = argv[4:]
+    if command == "art":
+        os.execv(REAL, [REAL] + argv)
+    if command == "copy":
+        with open(os.path.join(os.path.dirname(store()), "clipboard.txt"), "w") as f:
+            f.write(args[0] if args else "")
+        out = {"ok": True}
+    elif command == "state":
+        out = state(advance(load()))
+    elif command == "wait":
+        out = wait(float(args[0]) if args else 50)
+    else:
+        out = act(command, args[0] if args else None)
+    print(json.dumps(out))
+
+
+main()

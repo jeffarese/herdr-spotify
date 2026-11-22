@@ -1,0 +1,5 @@
+{
+  "place": "none",
+  "title": "Spotify",
+  "overlay": { "kind": "window" }
+}
