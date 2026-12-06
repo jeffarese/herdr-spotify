@@ -22,6 +22,19 @@ export function alpha(color, a) {
   return color.slice(0, 7) + v.toString(16).padStart(2, "0");
 }
 
+/** Ink that reads on a solid fill: near-black on a light fill, white on a dark one. A theme's own
+ *  colors can't be trusted for this: a glass theme's `background` is fully transparent. */
+export function inkOn(fill, dark = "#111111", light = "#ffffff") {
+  if (typeof fill !== "string" || !/^#[0-9a-f]{6}/i.test(fill)) return light;
+  const lin = (i) => {
+    const c = parseInt(fill.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const lum = 0.2126 * lin(1) + 0.7152 * lin(3) + 0.0722 * lin(5);
+  // Whichever contrasts more (WCAG): black wins above a luminance of about 0.18.
+  return (lum + 0.05) / 0.05 > 1.05 / (lum + 0.05) ? dark : light;
+}
+
 // A press on a control is the control's: it neither drags a window nor opens the player.
 const own = (el, onClick) =>
   el

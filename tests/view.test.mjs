@@ -453,3 +453,12 @@ test("a player window already open (opened elsewhere, or before the mod reloaded
   assert.deepEqual(world.closed, ["o7"]);
   assert.equal(world.overlays.length, 0, "not a second window");
 });
+
+test("inkOn: dark ink on a light disc, white on a dark one, never the theme's transparent background", async () => {
+  const { inkOn } = await import("../mods/spotify/views.js");
+  assert.equal(inkOn("#cfb580"), "#111111");
+  assert.equal(inkOn("#1db954"), "#111111");
+  assert.equal(inkOn("#3b2a6e"), "#ffffff");
+  assert.equal(inkOn("#0d0d1500"), "#ffffff");
+  assert.equal(inkOn(null), "#ffffff");
+});

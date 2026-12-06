@@ -519,7 +519,7 @@ export default class Spotify extends View {
       spot,
       overlay: this.overlay,
       accent: cc?.accent ?? t.accent,
-      onAccent: cc ? t.background : t.accent_foreground ?? t.background,
+      onAccent: views.inkOn(cc?.accent ?? t.accent),
       wash: cc?.wash ?? views.alpha(t.accent, 0.22),
       rev: this.rev,
       step: this.step,
