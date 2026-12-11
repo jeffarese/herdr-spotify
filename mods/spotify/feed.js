@@ -24,6 +24,7 @@ export const WAIT_FOR = 50;
 const LEASE = (WAIT_FOR + 15) * 1000;
 /** The longest a button's command takes; after it, a press is taken again whatever became of the last. */
 const BUSY_FOR = 8000;
+const ART_TIMEOUT = 15000;
 /** Every copy hears a key within this long of the others: the same key inside it is the same press. */
 export const CLAIM_FOR = 150;
 
@@ -40,7 +41,7 @@ export function createFeed(deps) {
     askingSince: -Infinity, // a refresh in flight (a time, so a dropped one runs out)
     pending: null, // what a press asked for, shown until Spotify agrees or it runs out
     art: null, // { key, path, pixels } of the cover shown
-    artWant: null, // the key being fetched
+    artWant: null, // { key, until } for a fetch whose copy may close
     listener: null, // { id, until }
     busyUntil: 0,
     pressedAt: -Infinity, // when the person last pressed a button here
@@ -169,19 +170,21 @@ export function createFeed(deps) {
   async function cover() {
     const url = state.player?.track?.art;
     const key = artKey(url);
-    if (!key || state.art?.key === key || state.artWant === key) return state.art;
-    state.artWant = key;
+    if (!key || state.art?.key === key) return state.art;
+    if (state.artWant?.key === key && deps.now() < state.artWant.until) return state.art;
+    const request = { key, until: deps.now() + ART_TIMEOUT };
+    state.artWant = request;
     try {
-      const r = await helperRun(["art", url, artFile(key)], 15000);
+      const r = await helperRun(["art", url, artFile(key)], ART_TIMEOUT);
       const out = r.code === 0 ? JSON.parse(r.stdout.trim()) : null;
-      if (out?.ok) {
+      if (out?.ok && state.artWant === request && artKey(state.player?.track?.art) === key) {
         state.art = { key, path: artAsset(key), pixels: out.pixels ?? "" };
         bump();
       }
     } catch {
       // No cover this time: the views draw a note in its place, and the next track tries again.
     } finally {
-      if (state.artWant === key) state.artWant = null;
+      if (state.artWant === request) state.artWant = null;
     }
     return state.art;
   }

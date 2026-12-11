@@ -250,3 +250,35 @@ test("recovering to the same paused track clears the error in every view", async
   await feed.refresh();
   assert.equal(feed.version, failed + 1);
 });
+
+test("an older cover cannot replace a newer album after skipping tracks", async () => {
+  let song = playing();
+  const gates = [];
+  const { feed } = machine(cmd => cmd === "art" ? new Promise(resolve => gates.push(resolve)) : song);
+  await feed.refresh();
+  const old = feed.cover();
+  song = playing({ track: track({ id: "spotify:track:b", art: "https://i.scdn.co/image/b" }) });
+  await feed.refresh();
+  const latest = feed.cover();
+  const ok = { code: 0, stdout: '{"ok":true}' };
+  gates[1](ok);
+  await latest;
+  const art = feed.summary(NOW, true).art;
+  assert.ok(art);
+  gates[0](ok);
+  await old;
+  assert.equal(feed.summary(NOW, true).art, art);
+});
+
+test("a cover request dropped with a closed window can be retried", async () => {
+  let attempts = 0;
+  const { clock, feed } = machine(cmd => cmd !== "art" ? paused()
+    : ++attempts === 1 ? new Promise(() => {}) : { ok: true });
+  await feed.refresh();
+  void feed.cover();
+  await feed.cover();
+  assert.equal(attempts, 1);
+  clock.now += 16000;
+  await feed.cover();
+  assert.ok(feed.summary(clock.now, true).art);
+});
