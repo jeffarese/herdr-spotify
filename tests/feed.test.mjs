@@ -235,3 +235,18 @@ test("news is judged once per change, whichever copy asks first", () => {
   assert.deepEqual(feed.changed(b).id, "spotify:track:a");
   assert.equal(feed.changed(b), null, "the second copy to ask hears nothing");
 });
+
+test("recovering to the same paused track clears the error in every view", async () => {
+  let answer = paused();
+  const { feed } = machine(() => answer);
+  await feed.refresh();
+  answer = new Error("helper unavailable");
+  await feed.refresh();
+  const failed = feed.version;
+  answer = paused();
+  await feed.refresh();
+  assert.equal(feed.error, null);
+  assert.equal(feed.version, failed + 1);
+  await feed.refresh();
+  assert.equal(feed.version, failed + 1);
+});

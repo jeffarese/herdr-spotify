@@ -83,13 +83,14 @@ export function createFeed(deps) {
       }
       return;
     }
+    const recovered = state.error !== null;
     state.error = null;
     const raw = JSON.stringify({ ...player, at: undefined, position: undefined }) + (player.state === "playing" ? "" : `@${Math.round(player.position)}`);
     // A playing track's position moves on by itself: only a jump is news.
     const jumped = state.player?.track && player.track && Math.abs(expected(player.at) - player.position) > 2.5;
     state.player = player;
     if (state.pending && agrees(state.pending, player)) state.pending = null;
-    if (raw !== state.raw || jumped) {
+    if (recovered || raw !== state.raw || jumped) {
       state.raw = raw;
       bump();
     }
