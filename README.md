@@ -7,7 +7,7 @@ a window of its own, one key away.
 
 ![The Herdr window with the Spotify player's window open over the middle and the rest of the window dimmed. The player's head reads Hurry Up, We're Dreaming, with a ⋯ menu and a close button; under it the album's cover, large; Midnight City by M83, with three small bars beside the song's name; a seek slider at 0:22 with -3:41 left; shuffle, previous, a round pink pause button, next and repeat; a volume slider at 70; and a foot with Open Spotify, Copy link and the key ⌥⌘P. The pink comes from the cover. At the end of the status bar, also lit, the chip: the cover, Midnight City, M83, previous, pause and next. Behind, dimmed: the Sessions sidebar on the left, Claude Code in the middle, pull requests, stats and running servers on the right, and two notifications at the right edge. The sessions are made up](preview.png)
 
-*Around it: the [Sessions sidebar](https://github.com/jeffarese/herdr-agents-sidebar) on the left, a pane header with the model and limits over Claude Code, [pull requests](https://github.com/jeffarese/herdr-prs) and [stats](https://github.com/jeffarese/herdr-stats-mod) on the right with what's running, and two notifications at the right edge. Every session in it is made up.*
+*Around it: the sessions sidebar on the left, a pane header with the model and limits over Claude Code, [pull requests](https://github.com/jeffarese/herdr-prs) and [stats](https://github.com/jeffarese/herdr-stats-mod) on the right with what's running, and two notifications at the right edge. Every session in it is made up.*
 
 Music runs all day beside the terminals, and the one thing you want from it is a glance and a
 press: **what is this song, and skip it.** Not a trip to another app, not a window that hides
@@ -218,7 +218,6 @@ explains how the pictures are made with no Spotify and no account in them. Chang
 
 The pictures above are one Herdr window with these mods running together:
 
-- [Sessions sidebar](https://github.com/jeffarese/herdr-agents-sidebar): every agent and shell on all your machines in one sidebar, with sub-agents and background work.
 - [Pull requests](https://github.com/jeffarese/herdr-prs): your pull requests and the state of their checks, in a sidebar.
 - [Stats](https://github.com/jeffarese/herdr-stats-mod): CPU, memory, GPU, network and temperatures beside your terminals, and which agent is using them.
 - [Quick switcher](https://github.com/jeffarese/herdr-bar-mod): ⌘K to any agent, tab, pane or space on every machine.
